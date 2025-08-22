@@ -1,0 +1,96 @@
+---
+- name: EXOS OS Rolling Upgrade
+  hosts: exos_switches
+  gather_facts: no
+  serial: "{{ serial_batch }}"
+  collections:
+    - community.network
+    - ansible.netcommon
+
+  pre_tasks:
+    - name: Precheck | show version
+      community.network.exos_command:
+        commands: ["show version"]
+      register: ver
+
+    - name: Decide skip if already at target (optional)
+      set_fact:
+        already_target: "{{ (ver.stdout[0] is search(target_version_regex)) | default(false) }}"
+      when: target_version_regex is defined
+
+    - name: Show current version (debug)
+      debug:
+        msg: "{{ inventory_hostname }} current version: {{ ver.stdout[0] | regex_search('Active\\s+Image\\s+:\\s+(.*)', '\\1') | default(ver.stdout[0]) }}"
+
+  tasks:
+    - name: Save configuration
+      community.network.exos_command:
+        commands: ["save configuration"]
+      when: not already_target | default(true)
+
+    - name: Download image via VR
+      community.network.exos_command:
+        commands:
+          - "download image {{ image_url }} vr {{ vr_name }}"
+      register: dl
+      when: not already_target | default(true)
+
+    - name: Verify image presence
+      community.network.exos_command:
+        commands: ["show image"]
+      register: img
+      when: not already_target | default(true)
+
+    - name: Assert MD5 matches (optional)
+      assert:
+        that:
+          - "expected_md5 | length > 0"
+          - "img.stdout[0] is search(expected_md5, ignorecase=True)"
+        fail_msg: "MD5 mismatch on {{ inventory_hostname }}!"
+        success_msg: "MD5 OK on {{ inventory_hostname }}."
+      when:
+        - not already_target | default(true)
+        - expected_md5 is defined
+        - expected_md5 | length > 0
+
+    - name: Reboot to activate new image
+      community.network.exos_command:
+        commands: ["reboot"]
+      when: not already_target | default(true)
+
+    - name: Wait for SSH to come back
+      wait_for:
+        host: "{{ ansible_host | default(inventory_hostname) }}"
+        port: 22
+        delay: "{{ reboot_wait_delay }}"
+        timeout: "{{ reboot_wait_timeout }}"
+      delegate_to: localhost
+      when: not already_target | default(true)
+
+    - name: Postcheck | show version
+      community.network.exos_command:
+        commands: ["show version"]
+      register: ver_after
+
+    - name: Postcheck | assert upgraded (optional)
+      assert:
+        that:
+          - "ver_after.stdout[0] is search(target_version_regex)"
+        success_msg: "Upgraded OK: {{ inventory_hostname }}"
+        fail_msg: "Version mismatch after reboot on {{ inventory_hostname }}."
+      when: target_version_regex is defined
+
+  post_tasks:
+    - name: Show image/log after upgrade
+      community.network.exos_command:
+        commands:
+          - "show image"
+          - "show log"
+      register: post_logs
+
+    - name: Print summary
+      debug:
+        msg:
+          - "Host: {{ inventory_hostname }}"
+          - "Version after: {{ (ver_after.stdout[0] | default('n/a')) | regex_search('Active\\s+Image\\s+:\\s+(.*)', '\\1') | default('n/a') }}"
+          - "MD5 check: {{ 'SKIPPED' if (expected_md5 is not defined or expected_md5|length==0) else ('OK' if (img.stdout[0] is search(expected_md5, ignorecase=True)) else 'FAIL') }}"

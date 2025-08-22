@@ -1,0 +1,14 @@
+# 이미지 내려받는 주소와 관리 VR
+image_url: "scp://user@10.0.0.10/EXOS-32.7.1.4-patch1-5.xos"
+vr_name: "VR-Mgmt"
+
+# 무결성 체크(선택) - 릴리즈 노트/다운로드 서버에서 확인한 MD5/SHA
+expected_md5: "abcdef1234567890abcdef1234567890"
+
+# 롤링 업그레이드 제어
+serial_batch: 1     # 한 번에 1대씩
+reboot_wait_delay: 60   # 재부팅 후 기다렸다가 SSH 확인 시작 (초)
+reboot_wait_timeout: 900 # SSH 복귀 최대 대기 (초)
+
+# 장비가 최신이면 skip하도록 비교할 target 버전(선택)
+target_version_regex: "32\.7\.1\.4"   # show version 출력에서 매칭할 정규식
